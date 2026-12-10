@@ -4,7 +4,7 @@
   "description": "Web-based 3rd person stealth/action game inspired by Deus Ex and Oni",
   "source": "src/index.pug",
   "scripts": {
-    "build": "parcel build",
+    "build": "parcel build --public-url /psy-rogue/",
     "start": "parcel serve --host 0.0.0.0 --port 3436",
     "dev": "parcel serve --host 0.0.0.0"
   },
