@@ -1,3 +1,8 @@
+# Required for pnpm 9 (GitHub Actions cache runs `pnpm store path`).
+# Without this, setup-node fails with "packages field missing or empty".
+packages:
+  - '.'
+
 allowBuilds:
   '@parcel/watcher': true
   '@swc/core': true
@@ -9,3 +14,4 @@ allowBuilds:
 # subpaths like math-intrinsics/abs (used by get-intrinsic >= 1.3).
 overrides:
   get-intrinsic: 1.2.4
+
