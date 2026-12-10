@@ -73,6 +73,20 @@ const parseFields = (data, path, actions) => {
 };
 
 module.exports = ({state, actions}) => form('.controls', [
+	fieldset([
+		legend('Music'),
+		div('.toggle', {
+			on: {click: () => actions.toggle(['audio', 'playing'])}
+		}, [
+			i('.fa', {
+				class: {
+					'fa-pause': !!(state.audio && state.audio.playing),
+					'fa-play': !(state.audio && state.audio.playing)
+				}
+			}),
+			(state.audio && state.audio.playing) ? ' playing' : ' paused'
+		])
+	]),
 	fieldset([].concat(
 		legend({
 			on: {
@@ -146,19 +160,20 @@ module.exports = ({state, actions}) => form('.controls', [
 			: div(),
 		div(`Force: ${(state.player.force * 100).toFixed(0)}%`),
 		div(`Crouching: ${state.player.crouching ? 'Yes' : 'No'}`),
-		// Only show tile info for grid-based levels
-		state.level.map ? div(`Tile: ${
-			parseInt((state.player.position[2] - 2.5) / 5 + state.level.map.length / 2, 10)
-		} x ${
-			parseInt((state.player.position[0] - 2.5) / 5 + state.level.map[0].length / 2, 10)
-		}: ${
-			['grass', 'pavement'][
-			state.level.map[
-				parseInt((state.player.position[2] - 2.5) / 5 + state.level.map.length / 2, 10)
-			][
-				parseInt((state.player.position[0] - 2.5) / 5 + state.level.map[0].length / 2, 10)
-			]]
-		}`) : div()
+		// Tile readout only for real grid levels (audition uses a stub map)
+		(!(state.level.mode === 'audition') && state.level.map && state.level.map[0])
+			? (() => {
+				const row = parseInt(
+					(state.player.position[2] - 2.5) / 5 + state.level.map.length / 2, 10
+				);
+				const col = parseInt(
+					(state.player.position[0] - 2.5) / 5 + state.level.map[0].length / 2, 10
+				);
+				const cell = state.level.map[row] && state.level.map[row][col];
+				if (cell == null) return div('Tile: (off map)');
+				return div(`Tile: ${row} x ${col}: ${['grass', 'pavement'][cell] || cell}`);
+			})()
+			: div()
 	)),
 	fieldset([].concat(
 		legend('Level Controls'),
@@ -254,12 +269,19 @@ module.exports = ({state, actions}) => form('.controls', [
 				}
 			}
 		}, 'Load Procedural Level'),
+		div(`Level: ${state.level.name || '(unnamed)'}`),
 		button(`[type="button"]`, {
 			on: {click: () => actions.level.save()}
 		}, 'Save Level JSON'),
 		button(`[type="button"]`, {
 			on: {click: () => actions.level.open()}
 		}, 'Open Level JSON'),
+		button(`[type="button"]`, {
+			on: {click: () => actions.level.loadParked('grid-default')}
+		}, 'Load parked grid-default'),
+		button(`[type="button"]`, {
+			on: {click: () => actions.level.loadParked('cyber-audition')}
+		}, 'Cyberpunk asset audition'),
 		button(`[type="button"]`, {
 			on: {click: () => actions.undo()}
 		}, 'Undo'),

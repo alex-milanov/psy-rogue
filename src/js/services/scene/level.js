@@ -321,20 +321,95 @@ const buildAssets = (levelAssets, scene) => {
 					)
 			);
 		});
-}
+};
+
+/** Free-placed props from level.props — for pack audition / non-grid dressing. */
+const buildProps = (props, scene) => {
+	if (!props || !props.length) return;
+	from(props)
+		.pipe(
+			concatMap(entry => loadFile(entry.model).pipe(
+				map(gltf => ({gltf, entry}))
+			))
+		)
+		.subscribe(({gltf, entry}) => {
+			const root = gltf.scene.clone(true);
+			root.name = 'prop';
+			root.castShadow = true;
+			root.receiveShadow = true;
+			root.traverse(obj => {
+				if (obj.isMesh) {
+					obj.castShadow = true;
+					obj.receiveShadow = true;
+				}
+			});
+			const scale = entry.scale != null ? entry.scale : 1;
+			root.scale.set(scale, scale, scale);
+			const pos = entry.position || [0, 0, 0];
+			root.position.set(pos[0], pos[1], pos[2]);
+			const rot = entry.rotation || [0, 0, 0];
+			root.rotation.set(rot[0], rot[1], rot[2]);
+			root.userData = {
+				kind: 'prop',
+				selectable: true,
+				model: entry.model
+			};
+			scene.add(root);
+		}, err => console.warn('prop load failed', err));
+};
+
+/** Studio lights for pack audition (no Liberty grass/walls/ground plane). */
+const buildAuditionStage = scene => {
+	// Default scene key is nearly black (HSL L=0.1) — add readable studio lighting
+	const hemi = new THREE.HemisphereLight(0xe8eef5, 0x3a3a42, 0.9);
+	hemi.name = 'audition-light';
+	scene.add(hemi);
+
+	const key = new THREE.DirectionalLight(0xffffff, 1.35);
+	key.position.set(40, 60, 30);
+	key.castShadow = true;
+	key.shadow.mapSize.width = 1024;
+	key.shadow.mapSize.height = 1024;
+	key.name = 'audition-light';
+	scene.add(key);
+
+	const fill = new THREE.DirectionalLight(0xd0d8e8, 0.55);
+	fill.position.set(-30, 25, -20);
+	fill.name = 'audition-light';
+	scene.add(fill);
+
+	const rim = new THREE.DirectionalLight(0xffe8d0, 0.35);
+	rim.position.set(0, 20, -40);
+	rim.name = 'audition-light';
+	scene.add(rim);
+};
 
 const loadLevel = ({scene, state}) => {
 	// clean up old level
 	scene.children.forEach(child => {
-		if (child.name === 'skybox' || child.name === 'tile' || child.name === 'wall' || child.name === 'asset') {
+		if (child.name === 'skybox' || child.name === 'tile' || child.name === 'wall' ||
+			child.name === 'asset' || child.name === 'prop' || child.name === 'guard' ||
+			child.name === 'audition-light') {
 			scene.remove(child);
 		}
 	});
 
 	buildSkybox(scene);
 
+	const audition = state.level && (
+		state.level.mode === 'audition' || state.level.name === 'cyber-audition'
+	);
+
+	if (audition) {
+		// Drop the purple city fog — it tints the stage pink under studio lights
+		scene.fog = new THREE.FogExp2(`#1a1a22`, 0.004);
+		buildAuditionStage(scene);
+		buildProps(state.level.props, scene);
+		return scene;
+	}
+
 	const tileSize = 5;
-	
+
 	// Build floor tiles (non-wall tiles)
 	buildTiles(state.level.map, tileSize, scene);
 
@@ -349,6 +424,7 @@ const loadLevel = ({scene, state}) => {
 	);
 
 	buildAssets(state.level.assets, scene);
+	buildProps(state.level.props, scene);
 	// gltfLoader.load(`assets/models/old_fabric/scene.gltf`)
 	// 	.subscribe(gltf => {
 	// 		let fabric = gltf.scene;

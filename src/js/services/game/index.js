@@ -7,36 +7,10 @@ const { withLatestFrom } = require('rxjs/operators');
 const time = require('../../util/time');
 
 // Guard AI and game logic
+// Runtime guard AI state — seeded from level.guards on boot / level.load
+// (see actions/level toGameGuards). Keep empty here; index syncs from level.
 const initial = {
-	guards: [
-		{
-			id: 'guard-1',
-			position: [-10, 0.2, -20],
-			rotation: 0,
-			route: [[-10, 0.2, -20], [20, 0.2, -20]],
-			routeIndex: 0,
-			mode: 'idle',
-			frame: 0
-		},
-		{
-			id: 'guard-2',
-			position: [0, 0.2, 0],
-			rotation: 0,
-			route: [[0, 0.2, 0], [-30, 0.2, 0]],
-			routeIndex: 0,
-			mode: 'idle',
-			frame: 0
-		},
-		{
-			id: 'guard-3',
-			position: [-20, 0.2, 20],
-			rotation: 0,
-			route: [[-20, 0.2, 20], [10, 0.2, 20], [10, 0.2, 40]],
-			routeIndex: 0,
-			mode: 'idle',
-			frame: 0
-		}
-	]
+	guards: []
 };
 
 const updateGuard = (guard) => {

@@ -8,23 +8,24 @@ const clone = value => JSON.parse(JSON.stringify(value));
 
 const toDocument = state => ({
 	name: (state.level && state.level.name) || 'level',
+	mode: (state.level && state.level.mode) || null,
 	map: state.level.map,
 	assets: state.level.assets,
+	props: (state.level && state.level.props) || [],
 	playerStart: state.level.playerStart || {
 		pos: state.player.position,
 		rotation: state.player.rotation
 	},
-	guards: state.level.guards || (
-		state.game && state.game.guards
-			? state.game.guards.map(g => ({
-				id: g.id,
-				startPos: g.position,
-				rotation: g.rotation,
-				route: g.route,
-				type: 'patrol'
-			}))
-			: []
-	)
+	// Positions/routes live on the level; snapshot from runtime AI when saving
+	guards: (state.game && state.game.guards
+		? state.game.guards.map(g => ({
+			id: g.id,
+			startPos: [...g.position],
+			rotation: g.rotation,
+			route: g.route,
+			type: 'patrol'
+		}))
+		: (state.level.guards || []))
 });
 
 const downloadDocument = (doc, filename) => {
@@ -68,6 +69,7 @@ const snapshotDocument = state => clone({
 	level: {
 		map: state.level.map,
 		assets: state.level.assets,
+		props: state.level.props || [],
 		playerStart: state.level.playerStart || null,
 		guards: state.level.guards || null,
 		name: state.level.name || null
@@ -97,7 +99,8 @@ const applyDocumentSnapshot = (state, snap) => {
 
 	const levelChanged =
 		JSON.stringify(snap.level.map) !== JSON.stringify(state.level.map) ||
-		JSON.stringify(snap.level.assets) !== JSON.stringify(state.level.assets);
+		JSON.stringify(snap.level.assets) !== JSON.stringify(state.level.assets) ||
+		JSON.stringify(snap.level.props || []) !== JSON.stringify(state.level.props || []);
 
 	let next = {
 		...state,

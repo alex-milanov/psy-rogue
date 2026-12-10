@@ -44,6 +44,7 @@ Dev server runs at `http://localhost:1234`
 ## Documentation
 
 - `docs/cinevva-anims.md` — rogue animation sources & Blender retarget pipeline
+- `docs/cc0-assets.md` — Quaternius Cyberpunk kit + poly.pizza
 - `tools/blender/cinevva/` — Blender scripts + `fetch-clips.sh` (CDN clips → gitignored work dir)
 - `summaries/` — project notes and migration history
 

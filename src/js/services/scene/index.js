@@ -2,7 +2,7 @@
 
 // lib
 const {interval, merge, fromEvent} = require('rxjs');
-const {map, filter, distinctUntilChanged, withLatestFrom, scan, take} = require('rxjs/operators');
+const {map, filter, distinctUntilChanged, withLatestFrom, scan, take, mergeMap} = require('rxjs/operators');
 
 // threejs
 const THREE = require('three');
@@ -189,25 +189,38 @@ let hook = ({state$, actions, minimap}) => {
 			})
 		);
 
-	const npcs$ = npcs.init()
-		.pipe(
-			map(guards => sceneState => {
-				if (!sceneState.scene) {
-					return {...sceneState, pendingGuards: guards};
-				}
-				guards.forEach(guard => sceneState.scene.add(guard.model));
-				return {...sceneState, guards, pendingGuards: null};
-			})
-		);
+	// Guard actors follow the level document (state.game.guards seeded from level.guards)
+	const npcs$ = state$.pipe(
+		take(1),
+		mergeMap(state => npcs.init(state.game && state.game.guards ? state.game.guards : [])),
+		map(guards => sceneState => {
+			if (!guards.length) {
+				return {...sceneState, guards: [], pendingGuards: null};
+			}
+			if (!sceneState.scene) {
+				return {...sceneState, pendingGuards: guards};
+			}
+			guards.forEach(guard => sceneState.scene.add(guard.model));
+			return {...sceneState, guards, pendingGuards: null};
+		})
+	);
 
 	const levelChange$ = state$.pipe(
 		distinctUntilChanged(state => state.level.needsReload),
 		filter(state => state.level.needsReload),
-		map(state => sceneState => {
+		mergeMap(state => {
+			const defs = state.game && state.game.guards ? state.game.guards : [];
+			return npcs.init(defs).pipe(
+				map(guards => ({state, guards}))
+			);
+		}),
+		map(({state, guards}) => sceneState => {
 			if (!sceneState.scene) return sceneState;
 			loadLevel({scene: sceneState.scene, state});
+			// loadLevel strips old `guard` meshes; attach the set for this level
+			guards.forEach(guard => sceneState.scene.add(guard.model));
 			actions.set(['level', 'needsReload'], false);
-			return sceneState;
+			return {...sceneState, guards};
 		})
 	);
 

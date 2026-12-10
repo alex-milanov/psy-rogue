@@ -31,13 +31,15 @@ const initial = {
 		hybridSnapshot: null
 	},
 	player: {
-		position: [-10, 0.2, 35],
+		// Matches assets/levels/cyber-audition.json playerStart
+		position: [0, 0.2, 18],
 		rotation: 180,
 		crouching: false,
 		running: false,
 		jumping: false,
 		jumpPhase: null, // 'start' | 'air' | 'land' | null
 		vy: 0,
+		jumpGroundY: 0.2,
 		landTimer: 0,
 		// Oni-style unarmed: jab → cross chain (F), kick (G)
 		attacking: false,
@@ -62,6 +64,9 @@ const initial = {
 			down: false,
 			overCanvas: false
 		}
+	},
+	audio: {
+		playing: true
 	},
 	controls: {
 		on: true,
@@ -144,14 +149,15 @@ const move = (direction, force) =>
 
 const startJump = () => state => {
 	if (state.player.jumping) return state;
-	const y = state.player.position[1];
-	if (y > GROUND_Y + 0.05) return state;
+	// Feet height when grounded — don't hard-require GROUND_Y (level spawn / props vary)
+	const groundY = state.player.position[1];
 	return obj.patch(state, 'player', {
 		jumping: true,
 		jumpPhase: 'start',
 		vy: JUMP_V0,
+		jumpGroundY: groundY,
 		landTimer: 0,
-		position: [state.player.position[0], GROUND_Y, state.player.position[2]]
+		position: [state.player.position[0], groundY, state.player.position[2]]
 	});
 };
 
@@ -160,6 +166,7 @@ const tickJump = () => state => {
 	const p = state.player;
 	let {vy, jumpPhase, landTimer} = p;
 	let y = p.position[1];
+	const groundY = p.jumpGroundY != null ? p.jumpGroundY : GROUND_Y;
 
 	if (jumpPhase === 'land') {
 		const nextTimer = (landTimer || 0) + 1;
@@ -170,12 +177,12 @@ const tickJump = () => state => {
 				jumpPhase: null,
 				vy: 0,
 				landTimer: 0,
-				position: [p.position[0], GROUND_Y, p.position[2]]
+				position: [p.position[0], groundY, p.position[2]]
 			});
 		}
 		return obj.patch(state, 'player', {
 			landTimer: nextTimer,
-			position: [p.position[0], GROUND_Y, p.position[2]]
+			position: [p.position[0], groundY, p.position[2]]
 		});
 	}
 
@@ -183,12 +190,12 @@ const tickJump = () => state => {
 	vy -= GRAVITY;
 	if (jumpPhase === 'start' && vy <= 0) jumpPhase = 'air';
 
-	if (y <= GROUND_Y) {
+	if (y <= groundY) {
 		return obj.patch(state, 'player', {
 			jumpPhase: 'land',
 			vy: 0,
 			landTimer: 0,
-			position: [p.position[0], GROUND_Y, p.position[2]]
+			position: [p.position[0], groundY, p.position[2]]
 		});
 	}
 
