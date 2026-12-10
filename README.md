@@ -43,7 +43,9 @@ Dev server runs at `http://localhost:1234`
 
 ## Documentation
 
-See `summaries/` folder for detailed project notes and migration history.
+- `docs/cinevva-anims.md` — rogue animation sources & Blender retarget pipeline
+- `tools/blender/cinevva/` — Blender scripts + `fetch-clips.sh` (CDN clips → gitignored work dir)
+- `summaries/` — project notes and migration history
 
 ## License
 

@@ -3,3 +3,16 @@ node_modules
 .parcel-cache
 dist
 .pnpm-store
+
+# Cinevva / KinemIQ authoring dumps (fetch or unpack locally)
+assets/work/cinevva/clips/
+assets/work/cinevva/kinemiq_fbx/
+assets/work/cinevva/kinemiq_glb/
+assets/work/cinevva/*.glb
+assets/work/cinevva/*.blend
+assets/work/cinevva/*.blend1
+assets/work/bulletproof_retarget-*.zip
+assets/work/preview_*.png
+assets/work/rogue_*.glb
+assets/work/rogue_*.blend
+assets/work/rogue_*.blend1

@@ -2,14 +2,15 @@
 
 // lib
 const {fromEvent} = require('rxjs');
-const { map, filter, distinctUntilChanged, withLatestFrom, share } = require('rxjs/operators');
+const { filter, distinctUntilChanged, withLatestFrom } = require('rxjs/operators');
 
 // util
 const keyboard = require('../../util/keyboard');
 const time = require('../../util/time');
-const cameraControl = require('./camera');
 
 const isEditing = state => !!(state.editor && state.editor.enabled);
+
+const LOOK_SENS = 2.4;
 
 // Arrows always move; WASD only outside edit (Qoole uses M/R/S there)
 const getDirection = (keys, editing) => ([
@@ -19,7 +20,7 @@ const getDirection = (keys, editing) => ([
 ]);
 
 const getForce = (keys, editing) =>
-	(keys.shift && 0.2 || 0.1) *
+	(keys.shift && 0.32 || 0.1) *
 	(keys.c && 0.5 || 1) *
 		((
 			keys.left || keys.right || keys.up || keys.down
@@ -30,12 +31,14 @@ let unhook = () => {};
 
 const hook = ({state$, actions}) => {
 	let subs = [];
+	// Require inside hook so HMR picks up new gamepad/camera exports
+	const cameraControl = require('./camera');
+	const gamepad = require('./gamepad');
 
 	// Hook camera control (angle calculation)
 	cameraControl.hook({state$, actions});
-
-	// Watch keyboard input
-	const pressedKeys$ = keyboard.watch(['left', 'right', 'up', 'down', 'shift', 'w', 'a', 's', 'd', 'c']);
+	// Pad connections + mapped read (config/pad-map.yml)
+	gamepad.hook({state$, actions});
 
 	// M: gizmo move in edit (Qoole), otherwise minimap
 	subs.push(
@@ -103,37 +106,113 @@ const hook = ({state$, actions}) => {
 		})
 	);
 
-	const directionForce$ = pressedKeys$
-		.pipe(
-			withLatestFrom(state$, (keys, state) => ({keys, editing: isEditing(state)})),
-			map(({keys, editing}) => ({
-				direction: getDirection(keys, editing),
-				force: getForce(keys, editing)
-			})),
-			share()
-		);
+	const moveKeys = ['left', 'right', 'up', 'down', 'shift', 'w', 'a', 's', 'd', 'c', 'space', 'f', 'g'];
+	let spaceWasDown = false;
+	let fWasDown = false;
+	let gWasDown = false;
 
-	// Crouch control
-	subs.push(
-		keyboard.watch(['c'])
-			.pipe(
-				distinctUntilChanged((a, b) => a.c === b.c)
-			)
-			.subscribe(keys => actions.set(['player', 'crouching'], keys.c))
-	);
+	const readMove = editing => {
+		const keys = keyboard.snapshot(moveKeys);
+		return {
+			keys,
+			direction: getDirection(keys, editing),
+			force: getForce(keys, editing)
+		};
+	};
 
-	// Movement control — skip when character-edit has player action paused
+	// Movement + crouch/run/jump/fight: poll keyboard + gamepad every frame
 	subs.push(
 		time.frame().pipe(
-			withLatestFrom(directionForce$, state$, (t, df, state) => ({...df, state})),
-			filter(({force, state}) => {
-				if (force <= 0) return false;
-				const anim = state.editor && state.editor.anim;
-				const sel = state.editor && state.editor.selection;
-				if (anim && anim.paused && sel && sel.kind === 'player') return false;
-				return true;
-			})
-		).subscribe(({direction, force}) => actions.move(direction, force))
+			withLatestFrom(state$, (t, state) => state)
+		).subscribe(state => {
+			const anim = state.editor && state.editor.anim;
+			const sel = state.editor && state.editor.selection;
+			const editing = isEditing(state);
+			const {keys, direction: keyDir, force: keyForce} = readMove(editing);
+			// Always poll so justPressed edges stay coherent across connect/edit toggles
+			const padRaw = gamepad.read({state, actions});
+			const pad = (!editing && state.controls.on) ? padRaw : null;
+
+			const spaceDown = !!keys.space;
+			const spacePressed = spaceDown && !spaceWasDown;
+			spaceWasDown = spaceDown;
+			const fDown = !editing && !!keys.f;
+			const fPressed = fDown && !fWasDown;
+			fWasDown = fDown;
+			const gDown = !editing && !!keys.g;
+			const gPressed = gDown && !gWasDown;
+			gWasDown = gDown;
+
+			const padJump = pad && pad.jump && pad.jump.justPressed;
+			const padPunch = pad && pad.punch && pad.punch.justPressed;
+			const padKick = pad && pad.kick && pad.kick.justPressed;
+			const crouching = !!(keys.c || (pad && pad.crouch && pad.crouch.pressed));
+			const running = !!(keys.shift || (pad && pad.run && pad.run.pressed));
+
+			if (crouching !== !!state.player.crouching) {
+				actions.set(['player', 'crouching'], crouching);
+			}
+			if (running !== !!state.player.running) {
+				actions.set(['player', 'running'], running);
+			}
+
+			if (anim && anim.paused && sel && sel.kind === 'player') {
+				if (state.player.force !== 0) {
+					actions.set('player', {force: 0, direction: [0, 0, 0]});
+				}
+				return;
+			}
+
+			const punchPressed = fPressed || padPunch;
+			const kickPressed = gPressed || padKick;
+			if (punchPressed) actions.startAttack('punch');
+			if (kickPressed) actions.startAttack('kick');
+			if (state.player.attacking || punchPressed || kickPressed) {
+				actions.tickAttack();
+			}
+
+			const jumpPressed = spacePressed || padJump;
+			if (jumpPressed && !state.player.attacking) {
+				actions.startJump();
+			}
+			if (state.player.jumping || jumpPressed) {
+				actions.tickJump();
+			}
+
+			const padMove = gamepad.getPadMove(pad, running, crouching);
+			const direction = padMove ? padMove.direction : keyDir;
+			const force = padMove ? padMove.force : keyForce;
+
+			// Kick plants in place; punches can walk
+			const kicking = kickPressed ||
+				(state.player.attacking && state.player.attackMove === 'kick');
+			const moveForce = kicking ? 0 : force;
+			if (moveForce > 0) {
+				actions.move(direction, moveForce);
+			}
+			if (moveForce !== state.player.force ||
+				direction.join(',') !== (state.player.direction || []).join(',')) {
+				actions.set('player', {force: moveForce, direction});
+			}
+
+			// Right stick look — only if the pad map exposes look axes (not on Sega 6-button)
+			if (pad && pad.lookX != null && pad.lookY != null &&
+				state.camera.mode !== 'orbit' &&
+				!(state.editor && state.editor.gizmoDragging) &&
+				(Math.abs(pad.lookX) > 0 || Math.abs(pad.lookY) > 0)) {
+				actions.set(['player', 'rotation'],
+					Number((
+						(state.camera.range.h + state.player.rotation -
+							pad.lookX * LOOK_SENS) % state.camera.range.h))
+				);
+				if (state.camera.view === 'first') {
+					const pitch = Math.max(-85, Math.min(85,
+						(state.camera.pitch || 0) - pad.lookY * LOOK_SENS
+					));
+					actions.set(['camera', 'pitch'], pitch);
+				}
+			}
+		})
 	);
 
 	const looking = state =>
@@ -172,23 +251,10 @@ const hook = ({state$, actions}) => {
 		})
 	);
 
-	// Force tracking
-	subs.push(
-		directionForce$.pipe(
-			distinctUntilChanged((a, b) => a.force === b.force)
-		).subscribe(({force}) => actions.set('player', {force}))
-	);
-
-	// Direction tracking
-	subs.push(
-		directionForce$.pipe(
-			distinctUntilChanged((a, b) => a.direction.join(',') === b.direction.join(','))
-		).subscribe(({direction}) => actions.set('player', {direction}))
-	);
-
 	unhook = () => {
 		subs.forEach(sub => sub.unsubscribe());
 		cameraControl.unhook();
+		gamepad.unhook();
 	};
 };
 

@@ -1,0 +1,18 @@
+# Cinevva CDN clip filenames (one per line).
+# Fetched from https://cdn.cinevva.com/rt/clips/1/<file>
+# into assets/work/cinevva/clips/ (gitignored).
+
+crouch-fwd-loop.glb
+crouch-idle-loop.glb
+jog-fwd-loop.glb
+sprint-loop.glb
+hit-chest.glb
+jump-start.glb
+jump-loop.glb
+jump-land.glb
+punch-jab.glb
+punch-cross.glb
+kick.glb
+punch-kick-enter.glb
+melee-combo.glb
+UAL1.glb

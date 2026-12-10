@@ -1,7 +1,7 @@
 'use strict';
 
 // lib
-const {interval, merge, of, fromEvent} = require('rxjs');
+const {interval, merge, fromEvent} = require('rxjs');
 const {map, filter, distinctUntilChanged, withLatestFrom, scan, take} = require('rxjs/operators');
 
 // threejs
@@ -11,13 +11,7 @@ require('../../util/three/effects/outline.js');
 
 const time = require('../../util/time.js');
 
-const {loadLevel} = require('./level');
-const _camera = require('./camera');
-const _character = require('./character');
-const npcs = require('./npcs');
 const {mouseToObject} = require('../../util/three/pick');
-const {syncSelectionHelper} = require('./select');
-const {createGizmo} = require('./gizmo');
 
 const init = ({canvas, state}) => {
 	let width = canvas.offsetWidth || state.viewport.screen.width || 800;
@@ -65,18 +59,20 @@ const init = ({canvas, state}) => {
 	canvas.innerHTML = '';
 	canvas.appendChild(renderer.domElement);
 
-	loadLevel({scene, state});
+	require('./level').loadLevel({scene, state});
 
 	return {scene, light: false, renderer, effect, camera, canvas: renderer.domElement, plane};
 };
 
 const render = (sceneState) => {
-	const {scene, camera, renderer, state, character, mixer, acts, guards} = sceneState;
+	const {scene, camera, renderer, state, character, mixer, acts, slots, guards} = sceneState;
 	if (!scene || !camera || !renderer || !state) return sceneState;
 
-	_camera.refresh({camera, state});
-	_character.refresh({scene, character, mixer, acts, state, camera});
-	if (guards) npcs.refresh({scene, guards, state});
+	// Live requires so HMR after dispose+rehook sees updated modules
+	require('./camera').refresh({camera, state});
+	require('./character').refresh({scene, character, mixer, acts, slots, state, camera});
+	if (guards) require('./npcs').refresh({scene, guards, state});
+	const {syncSelectionHelper} = require('./select');
 
 	// Selection highlight synced here (not in sceneState$ merge — avoids racing init)
 	const selection = state.editor && state.editor.selection;
@@ -98,11 +94,69 @@ const render = (sceneState) => {
 	return sceneState;
 };
 
+const disposeObject = obj => {
+	if (!obj) return;
+	if (obj.geometry) obj.geometry.dispose();
+	if (obj.material) {
+		const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+		mats.forEach(m => {
+			if (!m) return;
+			Object.keys(m).forEach(key => {
+				const v = m[key];
+				if (v && v.isTexture) v.dispose();
+			});
+			m.dispose();
+		});
+	}
+};
+
+const disposeSceneGraph = sceneState => {
+	if (sceneState.gizmoApi && sceneState.gizmoApi.dispose) {
+		sceneState.gizmoApi.dispose();
+	}
+	if (sceneState.selectionHelper) {
+		if (sceneState.selectionHelper.parent) {
+			sceneState.selectionHelper.parent.remove(sceneState.selectionHelper);
+		}
+		disposeObject(sceneState.selectionHelper);
+	}
+	if (sceneState.mixer && sceneState.mixer.stopAllAction) {
+		sceneState.mixer.stopAllAction();
+	}
+	if (sceneState.guards) {
+		sceneState.guards.forEach(g => {
+			if (g.mixer && g.mixer.stopAllAction) g.mixer.stopAllAction();
+		});
+	}
+	if (sceneState.scene) {
+		while (sceneState.scene.children.length) {
+			const child = sceneState.scene.children[0];
+			sceneState.scene.remove(child);
+			child.traverse(disposeObject);
+		}
+	}
+	if (sceneState.renderer) {
+		sceneState.renderer.dispose();
+		if (sceneState.renderer.forceContextLoss) {
+			sceneState.renderer.forceContextLoss();
+		}
+		const el = sceneState.renderer.domElement;
+		if (el && el.parentNode) el.parentNode.removeChild(el);
+	}
+	const host = document.querySelector('#view3d');
+	if (host) host.innerHTML = '';
+};
+
 let unhook = () => {};
 let hook = ({state$, actions, minimap}) => {
 	let subs = [];
 	let pointer = {active: false, x: 0, y: 0, moved: false};
 	let latestSceneState = {};
+	// Live requires — HMR replaces module cache; top-level consts would stay stale
+	const _character = require('./character');
+	const npcs = require('./npcs');
+	const {loadLevel} = require('./level');
+	const {createGizmo} = require('./gizmo');
 
 	// Single init when #view3d exists (snabbdom can replace the node; don't re-init)
 	const init$ = interval(100)
@@ -272,20 +326,10 @@ let hook = ({state$, actions, minimap}) => {
 		})
 	);
 
-	subs.push(
-		() => {
-			let cleanupSub = of({}).pipe(
-				withLatestFrom(sceneState$, (j, sceneState) => sceneState)
-			)
-				.subscribe(({renderer}) => {
-					if (renderer) renderer.dispose();
-					cleanupSub.unsubscribe();
-				});
-		}
-	);
-
 	unhook = () => {
-		subs.forEach(sub => sub.unsubscribe ? sub.unsubscribe() : sub());
+		subs.forEach(sub => sub.unsubscribe());
+		disposeSceneGraph(latestSceneState);
+		latestSceneState = {};
 	};
 };
 

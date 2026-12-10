@@ -119,7 +119,10 @@ const hook = ({state$, actions}) => {
 		})
 	);
 
-	unhook = () => subscriptions.forEach(sub => sub.unsubscribe());
+	unhook = () => {
+		subscriptions.forEach(sub => sub.unsubscribe());
+		subscriptions = [];
+	};
 };
 
 module.exports = {

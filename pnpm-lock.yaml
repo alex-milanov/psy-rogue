@@ -48,6 +48,9 @@ importers:
       '@parcel/transformer-sass':
         specifier: 2.12.0
         version: 2.12.0(@parcel/core@2.16.4(@swc/helpers@0.5.17))(@swc/helpers@0.5.17)
+      '@parcel/transformer-yaml':
+        specifier: 2.12.0
+        version: 2.12.0(@parcel/core@2.16.4(@swc/helpers@0.5.17))(@swc/helpers@0.5.17)
       buffer:
         specifier: ^5.5.0||^6.0.0
         version: 6.0.3
@@ -600,6 +603,10 @@ packages:
 
   '@parcel/transformer-svg@2.12.0':
     resolution: {integrity: sha512-cZJqGRJ4JNdYcb+vj94J7PdOuTnwyy45dM9xqbIMH+HSiiIkfrMsdEwYft0GTyFTdsnf+hdHn3tau7Qa5hhX+A==}
+    engines: {node: '>= 12.0.0', parcel: ^2.12.0}
+
+  '@parcel/transformer-yaml@2.12.0':
+    resolution: {integrity: sha512-iD43BNH7rtQdIDzV6mgHLrAgHo4BLFxzSF10rXR225mzQi+TPiKDmW/nPr6aW7Tne544qTkRYmoCARC5X/S++w==}
     engines: {node: '>= 12.0.0', parcel: ^2.12.0}
 
   '@parcel/types-internal@2.16.1':
@@ -3320,6 +3327,14 @@ snapshots:
       posthtml-parser: 0.10.2
       posthtml-render: 3.0.0
       semver: 7.7.3
+    transitivePeerDependencies:
+      - '@parcel/core'
+      - '@swc/helpers'
+
+  '@parcel/transformer-yaml@2.12.0(@parcel/core@2.16.4(@swc/helpers@0.5.17))(@swc/helpers@0.5.17)':
+    dependencies:
+      '@parcel/plugin': 2.12.0(@parcel/core@2.16.4(@swc/helpers@0.5.17))(@swc/helpers@0.5.17)
+      js-yaml: 3.14.2
     transitivePeerDependencies:
       - '@parcel/core'
       - '@swc/helpers'

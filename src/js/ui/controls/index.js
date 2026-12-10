@@ -13,6 +13,10 @@ const levelGenDebug = require('../../util/levelGenDebug');
 
 const {obj} = require('iblokz-data');
 
+const isBrave = () =>
+	typeof navigator !== 'undefined' &&
+	(!!navigator.brave || /Brave/i.test(navigator.userAgent));
+
 const inputControl = ({title, type, value, path}, actions) => div([
 	label({style: {paddingLeft: ((path.length - 2) * 10 + 'px')}}, title),
 	input({
@@ -281,6 +285,9 @@ module.exports = ({state, actions}) => form('.controls', [
 			div('WASD / arrows — move (edit: arrows only)'),
 			div('Shift — run'),
 			div('C — crouch'),
+			div('Space — jump · F — punch · G — kick'),
+			div('M30: D-pad move · A jump · B punch · C kick'),
+			div('M30: L crouch · R sprint · (X/Y/Z free)'),
 			div('M — minimap (edit: gizmo move)'),
 			div('V — first-person'),
 			div('L — mouse-look (no drag)'),
@@ -291,6 +298,91 @@ module.exports = ({state, actions}) => form('.controls', [
 			div('Drag — look / orbit'),
 			div('Scroll — zoom')
 		] : []
+	)),
+	fieldset('.gamepad-debug', [].concat(
+		legend({
+			on: {
+				click: () => actions.toggle(['controls', 'gamepad'])
+			}
+		}, [
+			i('.fa', {
+				class: {
+					'fa-minus-square-o': state.controls.gamepad,
+					'fa-plus-square-o': !state.controls.gamepad
+				}
+			}),
+			'Gamepad'
+		]),
+		state.controls.gamepad ? gamepadDebugPanel(state, actions) : []
 	))
 ]);
+
+const fmtAxis = v => (Math.round((v || 0) * 100) / 100).toFixed(2);
+
+// ui = f(state) — live pad data comes from services/control/gamepad → state.gamepad
+const gamepadDebugPanel = (state, actions) => {
+	const gp = state.gamepad || {};
+	const pads = gp.pads || [];
+	const probe = gp.probe || {};
+	const last = gp.lastEvent;
+	const probeRows = [
+		div(`API: ${probe.api ? 'yes' : 'NO'} · secure: ${probe.secureContext ? 'yes' : 'NO'}`),
+		div(`origin: ${probe.origin || '?'}`),
+		div(`slots: ${probe.slotCount != null ? probe.slotCount : '?'} · present: ${probe.presentCount != null ? probe.presentCount : 0}`),
+		last
+			? div(`event: ${last.type}${last.id ? ` · ${last.id}` : ''}`)
+			: div('event: (none yet — focus tab, press a button)'),
+		button({
+			attrs: {type: 'button'},
+			on: {
+				click: ev => {
+					ev.preventDefault();
+					actions.set(['gamepad', 'rescanAt'], Date.now());
+				}
+			}
+		}, 'Rescan pad'),
+		isBrave() ? div('.warn',
+			'Brave: try Shields down for this site, or test in Chromium/Firefox.'
+		) : []
+	];
+	if (!pads.length) {
+		return [].concat(
+			probeRows,
+			div('No pad in getGamepads() yet.')
+		);
+	}
+	return [].concat(
+		probeRows,
+		div(`Active in control: ${gp.active ? 'yes' : 'no'}`),
+		pads.map(pad => div('.pad', [].concat(
+			div(`.pad-id`, `#${pad.index} ${pad.id}`),
+			div(`mapping: ${pad.mapping || '(none)'} · connected: ${pad.connected}`),
+			div('.axes', `axes: ${(pad.axes || []).map(fmtAxis).join('  ')}`),
+			div('.buttons', (pad.buttons || []).map((btn, i) =>
+				span(`.btn${btn.pressed ? '.pressed' : ''}`, `${i}`)
+			))
+		))),
+		gp.mapped ? mappedDebug(gp.mapped) : div('Mapped: (none)')
+	);
+};
+
+const mappedDebug = mapped => {
+	const rows = Object.keys(mapped)
+		.filter(k => !['id', 'index', 'mapping'].includes(k))
+		.map(k => {
+			const v = mapped[k];
+			if (v && typeof v === 'object' && 'pressed' in v) {
+				const on = v.pressed ? 'ON' : 'off';
+				const edge = v.justPressed ? ' ↓' : '';
+				return div(`.map-row${v.pressed ? '.on' : ''}`, `${k}: ${on}${edge} (${fmtAxis(v.value)})`);
+			}
+			const n = typeof v === 'number' ? v : 0;
+			return div(`.map-row${Math.abs(n) > 0 ? '.on' : ''}`, `${k}: ${fmtAxis(n)}`);
+		});
+	return [].concat(
+		div(`.pad-id`, `mapped #${mapped.index} ${mapped.id || ''}`),
+		div(`mapping: ${mapped.mapping || '(none)'}`),
+		rows
+	);
+};
 

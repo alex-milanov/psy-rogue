@@ -1,0 +1,32 @@
+# 8BitDo M30 (Sega 6-button) in X-Input mode (Start+X).
+#
+# Physical:
+#     X Y Z
+#     A B C     L / R shoulders
+#   D-pad  Start
+#
+# M30 quirk (official FAQ): L→LB, R→LT, Z→RB, C→RT.
+# A/B/C → jump/punch/kick; L/R → crouch/sprint.
+
+deadzone: 0.25
+
+# physical control → game action
+buttons:
+  a: jump
+  b: punch
+  c: kick
+  l: crouch
+  r: run
+  left: dpadLeft
+  right: dpadRight
+  up: dpadUp
+  down: dpadDown
+
+# stick axes (M30 may mirror D-pad onto left stick)
+axes:
+  lx:
+    action: moveX
+    invert: true
+  ly:
+    action: moveZ
+    invert: true

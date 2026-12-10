@@ -34,6 +34,17 @@ const initial = {
 		position: [-10, 0.2, 35],
 		rotation: 180,
 		crouching: false,
+		running: false,
+		jumping: false,
+		jumpPhase: null, // 'start' | 'air' | 'land' | null
+		vy: 0,
+		landTimer: 0,
+		// Oni-style unarmed: jab → cross chain (F), kick (G)
+		attacking: false,
+		attackMove: null, // 'jab' | 'cross' | 'kick'
+		attackTimer: 0,
+		attackQueued: null, // next move queued in combo window
+		comboStep: 0,
 		combat: false,
 		direction: [0, 0],
 		force: 0
@@ -56,8 +67,18 @@ const initial = {
 		on: true,
 		camera: false,
 		hotkeys: false,
+		gamepad: false,
 		// rotate / look on mouse move without holding button (when over canvas)
 		mouseLook: false
+	},
+	// Live pad debug snapshot (filled by services/control/gamepad when panel is open)
+	gamepad: {
+		pads: [],
+		mapped: null,
+		active: false,
+		probe: null,
+		lastEvent: null,
+		rescanAt: 0
 	},
 	editor: {
 		enabled: false,
@@ -100,6 +121,12 @@ const calcucalateAngle = (viewport, range) => ({
 	y: (viewport.mouse.y / viewport.screen.height * range.v) + range.vOffset
 });
 
+const GROUND_Y = 0.2;
+const JUMP_V0 = 0.38;
+const GRAVITY = 0.016;
+const LAND_FRAMES = 18; // standing land recovery
+const LAND_FRAMES_MOVE = 6; // cut short when already steering into walk/run
+
 const move = (direction, force) =>
 	state => obj.patch(state, 'player', {
 		position: [
@@ -114,6 +141,133 @@ const move = (direction, force) =>
 				(-Math.sin(degreeToRadiant(state.player.rotation - 45)) * direction[0] * force)
 		]
 	});
+
+const startJump = () => state => {
+	if (state.player.jumping) return state;
+	const y = state.player.position[1];
+	if (y > GROUND_Y + 0.05) return state;
+	return obj.patch(state, 'player', {
+		jumping: true,
+		jumpPhase: 'start',
+		vy: JUMP_V0,
+		landTimer: 0,
+		position: [state.player.position[0], GROUND_Y, state.player.position[2]]
+	});
+};
+
+const tickJump = () => state => {
+	if (!state.player.jumping) return state;
+	const p = state.player;
+	let {vy, jumpPhase, landTimer} = p;
+	let y = p.position[1];
+
+	if (jumpPhase === 'land') {
+		const nextTimer = (landTimer || 0) + 1;
+		const landLimit = (p.force > 0) ? LAND_FRAMES_MOVE : LAND_FRAMES;
+		if (nextTimer >= landLimit) {
+			return obj.patch(state, 'player', {
+				jumping: false,
+				jumpPhase: null,
+				vy: 0,
+				landTimer: 0,
+				position: [p.position[0], GROUND_Y, p.position[2]]
+			});
+		}
+		return obj.patch(state, 'player', {
+			landTimer: nextTimer,
+			position: [p.position[0], GROUND_Y, p.position[2]]
+		});
+	}
+
+	y += vy;
+	vy -= GRAVITY;
+	if (jumpPhase === 'start' && vy <= 0) jumpPhase = 'air';
+
+	if (y <= GROUND_Y) {
+		return obj.patch(state, 'player', {
+			jumpPhase: 'land',
+			vy: 0,
+			landTimer: 0,
+			position: [p.position[0], GROUND_Y, p.position[2]]
+		});
+	}
+
+	return obj.patch(state, 'player', {
+		vy,
+		jumpPhase,
+		position: [p.position[0], y, p.position[2]]
+	});
+};
+
+// Clip lengths ~27/31/34 @ 30fps → ~54/62/68 @ 60fps game ticks
+const ATTACK_FRAMES = {jab: 50, cross: 58, kick: 62};
+const PUNCH_CHAIN = ['jab', 'cross'];
+const COMBO_OPEN = 0.45; // fraction of clip when next tap can queue
+
+const startAttack = (kind) => state => {
+	if (state.player.jumping) return state;
+	const p = state.player;
+	if (kind === 'kick') {
+		if (p.attacking && p.attackMove === 'kick') return state;
+		return obj.patch(state, 'player', {
+			attacking: true,
+			attackMove: 'kick',
+			attackTimer: 0,
+			attackQueued: null,
+			comboStep: 0,
+			combat: true
+		});
+	}
+	// punch: queue into combo window, else open / continue chain
+	if (p.attacking && (p.attackMove === 'jab' || p.attackMove === 'cross')) {
+		const limit = ATTACK_FRAMES[p.attackMove] || 50;
+		if (p.attackTimer / limit >= COMBO_OPEN) {
+			return obj.patch(state, 'player', {attackQueued: 'punch'});
+		}
+		return state;
+	}
+	if (p.attacking) return state;
+	const step = 0;
+	const move = PUNCH_CHAIN[step];
+	return obj.patch(state, 'player', {
+		attacking: true,
+		attackMove: move,
+		attackTimer: 0,
+		attackQueued: null,
+		comboStep: step,
+		combat: true
+	});
+};
+
+const tickAttack = () => state => {
+	if (!state.player.attacking) return state;
+	const p = state.player;
+	const move = p.attackMove;
+	const limit = ATTACK_FRAMES[move] || 50;
+	const nextTimer = (p.attackTimer || 0) + 1;
+	if (nextTimer < limit) {
+		return obj.patch(state, 'player', {attackTimer: nextTimer});
+	}
+	if (p.attackQueued === 'punch') {
+		const step = ((p.comboStep || 0) + 1) % PUNCH_CHAIN.length;
+		return obj.patch(state, 'player', {
+			attacking: true,
+			attackMove: PUNCH_CHAIN[step],
+			attackTimer: 0,
+			attackQueued: null,
+			comboStep: step,
+			combat: true
+		});
+	}
+	return obj.patch(state, 'player', {
+		attacking: false,
+		attackMove: null,
+		attackTimer: 0,
+		attackQueued: null,
+		comboStep: 0,
+		combat: false
+	});
+};
 
 const toggleView = () => state => {
 	if (state.camera.view === 'first') {
@@ -271,6 +425,10 @@ module.exports = {
 	arrToggle,
 	zoom,
 	move,
+	startJump,
+	tickJump,
+	startAttack,
+	tickAttack,
 	toggleView,
 	toggleEditMode,
 	selectObject,

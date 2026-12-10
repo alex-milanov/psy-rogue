@@ -28,53 +28,76 @@ const equals = (a, b) => {
 
 // hot reloading
 if (module.hot) {
-	// actions
+	const rehookControl = () => {
+		control.unhook();
+		control = require('./services/control');
+		control.hook({state$, actions});
+		actions.stream.next(state => state);
+	};
+
+	// actions — keep live state$ (old code rebuilt createState and orphaned services)
 	module.hot.accept("./actions", function() {
 		actionsTree = require('./actions');
-		const result = createState(actionsTree);
-		actions = result.actions;
-		// Trigger a re-render with current state
-		// actions.stream.next({path: ['_reload'], payload: []});
-		// Trigger a re-render
+		// New action fns need a full reload; this only forces a UI pass
 		actions.stream.next(state => state);
 	});
 	// ui
 	module.hot.accept("./ui", function() {
 		ui = require('./ui');
-		// Trigger a re-render with current state
-		// actions.stream.next({path: ['_reload'], payload: []});
 		actions.stream.next(state => state);
 	});
-	// services
-	// module.hot.accept("./services/scene", function() {
-	// 	// console.log(scene.unhook);
-	// 	scene.unhook();
-	// 	scene = require('./services/scene');
-	// 	scene.hook({state$, actions});
-	// 	actions.stream.next({path: ['_reload'], payload: []});
-	// });
-	// module.hot.accept("./services/viewport.js", function() {
-	// 	viewport.unhook();
-	// 	setTimeout(() => {
-	// 		viewport = require('./services/viewport.js');
-	// 		viewport.hook({state$, actions});
-	// 		actions.stream.next({path: ['_reload'], payload: []});
-	// 	});
-	// });
-	// module.hot.accept("./services/audio", function() {
-	// 	audio.unhook();
-	// 	setTimeout(() => {
-	// 		audio = require('./services/audio');
-	// 		audio.hook({state$, actions});
-	// 		actions.stream.next({path: ['_reload'], payload: []});
-	// 	});
-	// });
+	// control (+ gamepad) — unhook/rehook is safe; needs time.frame teardown
+	module.hot.accept('./services/control', rehookControl);
+	module.hot.accept('./services/control/gamepad', rehookControl);
+	module.hot.accept('./services/control/camera', rehookControl);
+
+	// Three.js scene graph cannot safely partial-HMR — dispose + rehook
+	const rehookScene = () => {
+		scene.unhook();
+		scene = require('./services/scene');
+		scene.hook({state$, actions, minimap});
+		actions.stream.next(state => state);
+	};
+	[
+		'./services/scene',
+		'./services/scene/character',
+		'./services/scene/level',
+		'./services/scene/npcs',
+		'./services/scene/camera',
+		'./services/scene/gizmo',
+		'./services/scene/select'
+	].forEach(mod => module.hot.accept(mod, rehookScene));
+
+	module.hot.accept('./services/game', () => {
+		game.unhook();
+		game = require('./services/game');
+		game.hook({state$, actions});
+		actions.stream.next(state => state);
+	});
+	module.hot.accept('./services/minimap', () => {
+		minimap.unhook();
+		minimap = require('./services/minimap');
+		minimap.hook({state$, actions});
+		actions.stream.next(state => state);
+	});
+	module.hot.accept('./services/viewport.js', () => {
+		viewport.unhook();
+		viewport = require('./services/viewport.js');
+		viewport.hook({state$, actions});
+		actions.stream.next(state => state);
+	});
+	module.hot.accept('./services/audio', () => {
+		audio.unhook();
+		audio = require('./services/audio');
+		audio.hook({state$, actions});
+		actions.stream.next(state => state);
+	});
 }
 
 // Log actions for debugging
 actions.stream
 	.pipe(
-		filter(action => action.path && ['game', 'viewport.mouse'].indexOf(
+		filter(action => action.path && ['game', 'viewport.mouse', 'gamepad'].indexOf(
 			[].concat(action.payload[0]).join('.')
 		) === -1)
 	)
